@@ -1,0 +1,24 @@
+on: [push, pull_request]
+name: Formatting of verus proofs
+jobs:
+  verusfmt:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: rustfmt
+
+      - name: Cache Cargo binaries
+        id: cache-cargo-bin
+        uses: actions/cache@v6
+        with:
+          path: ~/.cargo/bin
+          key: cargo-bin
+
+      - name: Install verusfmt
+        if: steps.cache-cargo-bin.outputs.cache-hit != 'true'
+        run: cargo install --no-default-features verusfmt
+
+      - name: Check verus formatting
+        run: find . -type f -name '*.rs' -print0 | xargs -0 verusfmt --verus-only --check

@@ -1,0 +1,22 @@
+on: [push, pull_request]
+name: Verify verus proofs
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1  # Verus toolchain
+
+      - name: Install verus
+        run: |
+          cd $HOME
+          wget https://github.com/verus-lang/verus/releases/download/release%2F0.2026.12.13.c2ee748/verus-0.2026.12.13.c2ee748-x86-linux.zip -O verus.zip
+          unzip verus.zip
+          echo "$HOME/verus-x86-linux" >> "$GITHUB_PATH"
+
+      - name: Verify with verus
+        run: |
+          cargo add vstd verus_builtin_macros
+          cargo verus verify -v

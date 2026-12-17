@@ -25,6 +25,8 @@ mod denom;
 mod denom_array;
 mod denom_sparse;
 mod primes;
+#[cfg(verus_keep_ghost)]
+mod proofs;
 mod util;
 
 pub use denom::{Denom, DenomRef};
