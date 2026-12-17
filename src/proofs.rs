@@ -1,5 +1,5 @@
 use verus_builtin_macros::verus;
-use vstd::arithmetic::div_mod::lemma_fundamental_div_mod;
+use vstd::arithmetic::div_mod::{lemma_fundamental_div_mod, lemma_mod_multiples_basic};
 use vstd::prelude::*;
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -7,7 +7,8 @@ use vstd::prelude::*;
     requires
         1 <= n,
     ensures
-        product_u32(ret@) == n as nat
+        product_u32(ret@) == n as nat,
+        all_prime_u32(ret@),
 ))]
 fn decompose_sieve_u32(mut n: u32) -> Vec<u32> {
     #[cfg(verus_keep_ghost)]
@@ -24,7 +25,11 @@ fn decompose_sieve_u32(mut n: u32) -> Vec<u32> {
         invariant
             1 <= n,
             2 <= d <= u16::MAX + 1,
+            no_smaller_divisors(n as nat, d as nat),
             product_u32(factors@) * n as nat == orig_n,
+            all_prime_u32(factors@),
+        ensures
+            n < d * d
         decreases u32::MAX - d,
     ))]
     loop {
@@ -44,7 +49,9 @@ fn decompose_sieve_u32(mut n: u32) -> Vec<u32> {
             invariant
                 1 <= n,
                 2 <= d,
+                no_smaller_divisors(n as nat, d as nat),
                 product_u32(factors@) * n as nat == orig_n,
+                all_prime_u32(factors@),
             decreases n,
         ))]
         while n % d == 0 {
@@ -61,6 +68,7 @@ fn decompose_sieve_u32(mut n: u32) -> Vec<u32> {
         #[cfg(verus_keep_ghost)]
         proof! {
             lemma_product_u32_push(factors@, n);
+            lemma_sieve_remainder_is_prime(n as nat, d as nat);
         }
         factors.push(n);
     }
@@ -71,6 +79,18 @@ verus! {
 
 pub open spec fn divides(n: nat, d: nat) -> bool {
     1 <= d && n % d == 0
+}
+
+pub open spec fn is_prime(n: nat) -> bool {
+    2 <= n && forall|k: nat| 1 < k < n ==> !divides(n, k)
+}
+
+pub open spec fn all_prime_u32(s: Seq<u32>) -> bool {
+    s.all(|d: u32| is_prime(d as nat))
+}
+
+pub open spec fn no_smaller_divisors(n: nat, d: nat) -> bool {
+    forall|k: nat| 1 < k < d ==> !divides(n, k)
 }
 
 pub open spec fn product_u32(s: Seq<u32>) -> nat {
@@ -84,15 +104,38 @@ pub proof fn lemma_product_u32_push(s: Seq<u32>, x: u32)
     assert(s.push(x).drop_last() =~= s);
 }
 
+pub proof fn lemma_divides_is_transitive(a: nat, b: nat, c: nat)
+    requires
+        divides(a, b),
+        divides(b, c),
+    ensures
+        divides(a, c),
+{
+    let q = a / b;
+    let r = b / c;
+    lemma_fundamental_div_mod(a as int, b as int);
+    lemma_fundamental_div_mod(b as int, c as int);
+    assert(a == q * r * c) by (nonlinear_arith)
+        requires
+            a == q * b,
+            b == r * c,
+    ;
+    lemma_mod_multiples_basic((q * r) as int, c as int);
+}
+
 pub proof fn lemma_divide_step(s: Seq<u32>, n: nat, d: u32, orig_n: nat)
     requires
         1 <= n,
         2 <= d,
         divides(n, d as nat),
+        no_smaller_divisors(n, d as nat),
         product_u32(s) * n == orig_n,
+        all_prime_u32(s),
     ensures
         1 <= (n / d as nat) < n,
+        no_smaller_divisors(n / d as nat, d as nat),
         product_u32(s.push(d)) * (n / d as nat) == orig_n,
+        all_prime_u32(s.push(d)),
 {
     let q = n / d as nat;
     lemma_fundamental_div_mod(n as int, d as int);
@@ -107,6 +150,49 @@ pub proof fn lemma_divide_step(s: Seq<u32>, n: nat, d: u32, orig_n: nat)
             n == d * q,
             p * n == orig_n,
     ;
+
+    // d is prime
+    assert forall|k: nat| 1 < k < d as nat implies !divides(d as nat, k) by {
+        if divides(d as nat, k) {
+            lemma_divides_is_transitive(n, d as nat, k);
+        }
+    }
+    assert(is_prime(d as nat));
+
+    // no_smaller_divisors(n / d, d)
+    lemma_mod_multiples_basic(d as int, q as int);
+    assert forall|k: nat| 1 < k < d as nat implies !divides(q, k) by {
+        if divides(q, k) {
+            lemma_divides_is_transitive(n, q, k);
+        }
+    }
+}
+
+pub proof fn lemma_sieve_remainder_is_prime(n: nat, d: nat)
+    requires
+        2 <= n,
+        n < d * d,
+        no_smaller_divisors(n, d),
+    ensures
+        is_prime(n),
+{
+    assert forall|k: nat| 1 < k < n implies !divides(n, k) by {
+        if divides(n, k) && k >= d {
+            // q is another divisor of n but is smaller than d.
+            let q = n / k;
+            lemma_fundamental_div_mod(n as int, k as int);
+            assert(1 < q < d) by (nonlinear_arith)
+                requires
+                    1 < k < n,
+                    n < d * d,
+                    d <= k,
+                    n == k * q,
+            ;
+
+            lemma_mod_multiples_basic(k as int, q as int);
+            assert(divides(n, q));
+        }
+    }
 }
 
 } // verus!
