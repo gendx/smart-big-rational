@@ -19,4 +19,4 @@ jobs:
       - name: Verify with verus
         run: |
           cargo add vstd verus_builtin_macros
-          cargo verus verify -v
+          cargo verus verify -vv

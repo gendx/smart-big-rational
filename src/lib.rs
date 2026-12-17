@@ -20,6 +20,7 @@
 //! perform any reduction upon multiplication.
 
 #![forbid(missing_docs, unsafe_code)]
+#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 
 mod denom;
 mod denom_array;
