@@ -18,7 +18,10 @@ impl SmoothDecomposition {
     #[verifier::type_invariant]
     closed spec fn invariant(&self) -> bool {
         all_prime_u16(self.primes@) && is_sorted_u16(self.primes@) && (self.remainder == 1
-            || self.remainder > u16::MAX)
+            || self.remainder > u16::MAX) && no_smaller_divisors(
+            self.remainder as nat,
+            u16::MAX as nat + 1,
+        )
     }
 
     pub closed spec fn spec_view(&self) -> nat {
@@ -63,7 +66,7 @@ fn decompose_sieve_u32(mut n: u32) -> SmoothDecomposition {
             is_sorted_u16(factors@),
             last_is_smaller_u16(factors@, d),
         ensures
-            n < d * d || n > u16::MAX
+            n < d * d || (n > u16::MAX && no_smaller_divisors(n as nat, u16::MAX as nat + 1)),
         decreases u16::MAX - d,
     ))]
     loop {
@@ -131,6 +134,15 @@ fn decompose_sieve_u32(mut n: u32) -> SmoothDecomposition {
         }
         factors.push(n as u16);
         n = 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if n == 1 {
+            lemma_one_has_no_smaller_divisors(u16::MAX as nat + 1);
+        } else if n < d * d {
+            lemma_sieve_remainder_is_prime(n as nat, d as nat);
+        }
+        assert(no_smaller_divisors(n as nat, u16::MAX as nat + 1));
     }
     SmoothDecomposition {
         primes: factors,
@@ -202,6 +214,22 @@ pub proof fn lemma_div_positive(n: nat, d: nat)
     ;
 }
 
+pub proof fn lemma_divides_is_smaller(n: nat, d: nat)
+    requires
+        1 <= n,
+        divides(n, d),
+    ensures
+        d <= n,
+{
+    let q = n / d;
+    lemma_fundamental_div_mod(n as int, d as int);
+    assert(d <= n) by (nonlinear_arith)
+        requires
+            1 <= n,
+            n == d * q,
+    ;
+}
+
 pub proof fn lemma_divides_is_transitive(a: nat, b: nat, c: nat)
     requires
         divides(a, b),
@@ -264,6 +292,17 @@ pub proof fn lemma_no_smaller_divisors_is_larger(n: nat, d: nat)
     if n < d {
         assert(divides(n, n));
     }
+}
+
+pub proof fn lemma_one_has_no_smaller_divisors(d: nat)
+    ensures
+        no_smaller_divisors(1, d),
+{
+    assert forall|k: nat| 1 < k < d implies !divides(1, k) by {
+        if divides(1, k) {
+            lemma_divides_is_smaller(1, k);
+        }
+    };
 }
 
 pub proof fn lemma_product_u16_push_divisor(s: Seq<u16>, n: nat, d: u16, orig_n: nat)
