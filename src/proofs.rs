@@ -90,6 +90,7 @@ fn decompose_sieve_u32(mut n: u32) -> PrimeDecompositionU32 {
                 lemma_div_decreases(n as int, d as int);
                 lemma_div_positive(n as nat, d as nat);
                 lemma_is_sorted_u32_push(factors@, d);
+                lemma_divides_without_smaller_divisors_is_prime(n as nat, d as nat);
                 lemma_divide_step(factors@, n as nat, d, orig_n);
             }
             factors.push(d);
@@ -193,6 +194,21 @@ pub proof fn lemma_divides_is_transitive(a: nat, b: nat, c: nat)
     lemma_mod_multiples_basic((q * r) as int, c as int);
 }
 
+pub proof fn lemma_divides_without_smaller_divisors_is_prime(n: nat, d: nat)
+    requires
+        2 <= d,
+        divides(n, d),
+        no_smaller_divisors(n, d),
+    ensures
+        is_prime(d),
+{
+    assert forall|k: nat| 1 < k < d implies !divides(d, k) by {
+        if divides(d, k) {
+            lemma_divides_is_transitive(n, d, k);
+        }
+    }
+}
+
 pub proof fn lemma_divide_step(s: Seq<u32>, n: nat, d: u32, orig_n: nat)
     requires
         1 <= n,
@@ -200,11 +216,9 @@ pub proof fn lemma_divide_step(s: Seq<u32>, n: nat, d: u32, orig_n: nat)
         divides(n, d as nat),
         no_smaller_divisors(n, d as nat),
         product_u32(s) * n == orig_n,
-        all_prime_u32(s),
     ensures
         no_smaller_divisors(n / d as nat, d as nat),
         product_u32(s.push(d)) * (n / d as nat) == orig_n,
-        all_prime_u32(s.push(d)),
 {
     let q = n / d as nat;
     lemma_fundamental_div_mod(n as int, d as int);
@@ -217,14 +231,6 @@ pub proof fn lemma_divide_step(s: Seq<u32>, n: nat, d: u32, orig_n: nat)
             orig_n == p * n,
             n == d * q,
     ;
-
-    // d is prime
-    assert forall|k: nat| 1 < k < d as nat implies !divides(d as nat, k) by {
-        if divides(d as nat, k) {
-            lemma_divides_is_transitive(n, d as nat, k);
-        }
-    }
-    assert(is_prime(d as nat));
 
     // no_smaller_divisors(n / d, d)
     lemma_mod_multiples_basic(d as int, q as int);
