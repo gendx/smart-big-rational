@@ -90,9 +90,9 @@ fn decompose_sieve_u32(mut n: u32) -> PrimeDecompositionU32 {
                 lemma_div_decreases(n as int, d as int);
                 lemma_div_positive(n as nat, d as nat);
                 lemma_quotient_has_no_smaller_divisors(n as nat, d as nat);
+                lemma_product_u32_push_divisor(factors@, n as nat, d, orig_n);
                 lemma_divides_without_smaller_divisors_is_prime(n as nat, d as nat);
                 lemma_is_sorted_u32_push(factors@, d);
-                lemma_divide_step(factors@, n as nat, d, orig_n);
             }
             factors.push(d);
             n /= d;
@@ -228,10 +228,9 @@ pub proof fn lemma_quotient_has_no_smaller_divisors(n: nat, d: nat)
     }
 }
 
-pub proof fn lemma_divide_step(s: Seq<u32>, n: nat, d: u32, orig_n: nat)
+pub proof fn lemma_product_u32_push_divisor(s: Seq<u32>, n: nat, d: u32, orig_n: nat)
     requires
         1 <= n,
-        2 <= d,
         divides(n, d as nat),
         product_u32(s) * n == orig_n,
     ensures
