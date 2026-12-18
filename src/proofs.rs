@@ -10,7 +10,7 @@ verus! {
 impl PrimeDecompositionU32 {
     #[verifier::type_invariant]
     closed spec fn invariant(&self) -> bool {
-        all_prime_u32(self.0@)
+        all_prime_u32(self.0@) && is_sorted_u32(self.0@)
     }
 
     pub closed spec fn spec_view(&self) -> nat {
@@ -52,8 +52,10 @@ fn decompose_sieve_u32(mut n: u32) -> PrimeDecompositionU32 {
             no_smaller_divisors(n as nat, d as nat),
             product_u32(factors@) * n as nat == orig_n,
             all_prime_u32(factors@),
+            is_sorted_u32(factors@),
+            last_is_smaller_u32(factors@, d),
         ensures
-            n < d * d
+            n < d * d,
         decreases u32::MAX - d,
     ))]
     loop {
@@ -64,10 +66,17 @@ fn decompose_sieve_u32(mut n: u32) -> PrimeDecompositionU32 {
         proof! {
             assert(d <= u16::MAX) by (nonlinear_arith)
                 requires
-                 d * d <= u32::MAX;
+                    d * d <= u32::MAX;
         }
         if dd > n {
             break;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(d < n) by (nonlinear_arith)
+                requires
+                    2 <= d,
+                    d * d <= n;
         }
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
@@ -76,6 +85,8 @@ fn decompose_sieve_u32(mut n: u32) -> PrimeDecompositionU32 {
                 no_smaller_divisors(n as nat, d as nat),
                 product_u32(factors@) * n as nat == orig_n,
                 all_prime_u32(factors@),
+                is_sorted_u32(factors@),
+                last_is_smaller_u32(factors@, d),
             decreases n,
         ))]
         while n % d == 0 {
@@ -93,6 +104,8 @@ fn decompose_sieve_u32(mut n: u32) -> PrimeDecompositionU32 {
         proof! {
             lemma_product_u32_push(factors@, n);
             lemma_sieve_remainder_is_prime(n as nat, d as nat);
+            lemma_sieve_remainder_is_larger(n as nat, d as nat);
+            lemma_is_sorted_u32_push(factors@, n);
         }
         factors.push(n);
     }
@@ -106,7 +119,7 @@ pub open spec fn divides(n: nat, d: nat) -> bool {
 }
 
 pub open spec fn is_prime(n: nat) -> bool {
-    2 <= n && forall|k: nat| 1 < k < n ==> !divides(n, k)
+    1 < n && forall|k: nat| 1 < k < n ==> !divides(n, k)
 }
 
 pub open spec fn all_prime_u32(s: Seq<u32>) -> bool {
@@ -121,9 +134,28 @@ pub open spec fn product_u32(s: Seq<u32>) -> nat {
     s.fold_left(1nat, |acc: nat, d: u32| acc * d as nat)
 }
 
+pub open spec fn is_sorted_u32(s: Seq<u32>) -> bool {
+    forall|i: int, j: int| 0 <= i < j < s.len() ==> s[i] <= s[j]
+}
+
+pub open spec fn last_is_smaller_u32(s: Seq<u32>, x: u32) -> bool {
+    0 < s.len() ==> s.last() <= x
+}
+
 pub proof fn lemma_product_u32_push(s: Seq<u32>, x: u32)
     ensures
         product_u32(s.push(x)) == product_u32(s) * x as nat,
+{
+    assert(s.push(x).drop_last() =~= s);
+}
+
+pub proof fn lemma_is_sorted_u32_push(s: Seq<u32>, x: u32)
+    requires
+        is_sorted_u32(s),
+        last_is_smaller_u32(s, x),
+    ensures
+        is_sorted_u32(s.push(x)),
+        last_is_smaller_u32(s.push(x), x),
 {
     assert(s.push(x).drop_last() =~= s);
 }
@@ -155,11 +187,15 @@ pub proof fn lemma_divide_step(s: Seq<u32>, n: nat, d: u32, orig_n: nat)
         no_smaller_divisors(n, d as nat),
         product_u32(s) * n == orig_n,
         all_prime_u32(s),
+        is_sorted_u32(s),
+        last_is_smaller_u32(s, d),
     ensures
         1 <= (n / d as nat) < n,
         no_smaller_divisors(n / d as nat, d as nat),
         product_u32(s.push(d)) * (n / d as nat) == orig_n,
         all_prime_u32(s.push(d)),
+        is_sorted_u32(s.push(d)),
+        last_is_smaller_u32(s.push(d), d),
 {
     let q = n / d as nat;
     lemma_fundamental_div_mod(n as int, d as int);
@@ -190,11 +226,14 @@ pub proof fn lemma_divide_step(s: Seq<u32>, n: nat, d: u32, orig_n: nat)
             lemma_divides_is_transitive(n, q, k);
         }
     }
+
+    // primes are sorted
+    lemma_is_sorted_u32_push(s, d);
 }
 
 pub proof fn lemma_sieve_remainder_is_prime(n: nat, d: nat)
     requires
-        2 <= n,
+        1 < n,
         n < d * d,
         no_smaller_divisors(n, d),
     ensures
@@ -217,6 +256,16 @@ pub proof fn lemma_sieve_remainder_is_prime(n: nat, d: nat)
             assert(divides(n, q));
         }
     }
+}
+
+pub proof fn lemma_sieve_remainder_is_larger(n: nat, d: nat)
+    requires
+        1 < n,
+        no_smaller_divisors(n, d),
+    ensures
+        d <= n,
+{
+    assert(divides(n, n));
 }
 
 } // verus!
