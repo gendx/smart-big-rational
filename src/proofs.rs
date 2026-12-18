@@ -1,5 +1,7 @@
 use verus_builtin_macros::verus;
-use vstd::arithmetic::div_mod::{lemma_fundamental_div_mod, lemma_mod_multiples_basic};
+use vstd::arithmetic::div_mod::{
+    lemma_div_decreases, lemma_fundamental_div_mod, lemma_mod_multiples_basic,
+};
 use vstd::prelude::*;
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -85,6 +87,8 @@ fn decompose_sieve_u32(mut n: u32) -> PrimeDecompositionU32 {
         while n % d == 0 {
             #[cfg(verus_keep_ghost)]
             proof! {
+                lemma_div_decreases(n as int, d as int);
+                lemma_div_positive(n as nat, d as nat);
                 lemma_divide_step(factors@, n as nat, d, orig_n);
             }
             factors.push(d);
@@ -153,6 +157,22 @@ pub proof fn lemma_is_sorted_u32_push(s: Seq<u32>, x: u32)
     assert(s.push(x).drop_last() =~= s);
 }
 
+pub proof fn lemma_div_positive(n: nat, d: nat)
+    requires
+        1 <= n,
+        divides(n, d),
+    ensures
+        1 <= n / d,
+{
+    let q = n / d;
+    lemma_fundamental_div_mod(n as int, d as int);
+    assert(1 <= q) by (nonlinear_arith)
+        requires
+            1 <= n,
+            n == d * q,
+    ;
+}
+
 pub proof fn lemma_divides_is_transitive(a: nat, b: nat, c: nat)
     requires
         divides(a, b),
@@ -183,7 +203,6 @@ pub proof fn lemma_divide_step(s: Seq<u32>, n: nat, d: u32, orig_n: nat)
         is_sorted_u32(s),
         last_is_smaller_u32(s, d),
     ensures
-        1 <= (n / d as nat) < n,
         no_smaller_divisors(n / d as nat, d as nat),
         product_u32(s.push(d)) * (n / d as nat) == orig_n,
         all_prime_u32(s.push(d)),
@@ -196,12 +215,10 @@ pub proof fn lemma_divide_step(s: Seq<u32>, n: nat, d: u32, orig_n: nat)
     let p = product_u32(s);
     lemma_product_u32_push(s, d);
 
-    assert(1 <= q < n && p * d * q == orig_n) by (nonlinear_arith)
+    assert(p * d * q == orig_n) by (nonlinear_arith)
         requires
-            1 <= n,
-            2 <= d,
+            orig_n == p * n,
             n == d * q,
-            p * n == orig_n,
     ;
 
     // d is prime
