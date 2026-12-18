@@ -3,14 +3,38 @@ use vstd::arithmetic::div_mod::{lemma_fundamental_div_mod, lemma_mod_multiples_b
 use vstd::prelude::*;
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(verus_keep_ghost, verus_spec(ret =>
+pub struct PrimeDecompositionU32(Vec<u32>);
+
+verus! {
+
+impl PrimeDecompositionU32 {
+    #[verifier::type_invariant]
+    closed spec fn invariant(&self) -> bool {
+        all_prime_u32(self.0@)
+    }
+
+    pub closed spec fn spec_view(&self) -> nat {
+        product_u32(self.0@)
+    }
+}
+
+impl View for PrimeDecompositionU32 {
+    type V = nat;
+
+    open spec fn view(&self) -> nat {
+        self.spec_view()
+    }
+}
+
+} // verus!
+
+#[cfg_attr(verus_keep_ghost, verus_verify, verus_spec(ret =>
     requires
         1 <= n,
     ensures
-        product_u32(ret@) == n as nat,
-        all_prime_u32(ret@),
+        ret@ == n as nat,
 ))]
-fn decompose_sieve_u32(mut n: u32) -> Vec<u32> {
+fn decompose_sieve_u32(mut n: u32) -> PrimeDecompositionU32 {
     #[cfg(verus_keep_ghost)]
     proof_decl! {
         let ghost orig_n = n as nat;
@@ -72,7 +96,7 @@ fn decompose_sieve_u32(mut n: u32) -> Vec<u32> {
         }
         factors.push(n);
     }
-    factors
+    PrimeDecompositionU32(factors)
 }
 
 verus! {
