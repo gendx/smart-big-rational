@@ -71,13 +71,6 @@ fn decompose_sieve_u32(mut n: u32) -> PrimeDecompositionU32 {
         if dd > n {
             break;
         }
-        #[cfg(verus_keep_ghost)]
-        proof! {
-            assert(d < n) by (nonlinear_arith)
-                requires
-                    2 <= d,
-                    d * d <= n;
-        }
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
                 1 <= n,
