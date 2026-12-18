@@ -89,8 +89,9 @@ fn decompose_sieve_u32(mut n: u32) -> PrimeDecompositionU32 {
             proof! {
                 lemma_div_decreases(n as int, d as int);
                 lemma_div_positive(n as nat, d as nat);
-                lemma_is_sorted_u32_push(factors@, d);
+                lemma_quotient_has_no_smaller_divisors(n as nat, d as nat);
                 lemma_divides_without_smaller_divisors_is_prime(n as nat, d as nat);
+                lemma_is_sorted_u32_push(factors@, d);
                 lemma_divide_step(factors@, n as nat, d, orig_n);
             }
             factors.push(d);
@@ -209,15 +210,31 @@ pub proof fn lemma_divides_without_smaller_divisors_is_prime(n: nat, d: nat)
     }
 }
 
+pub proof fn lemma_quotient_has_no_smaller_divisors(n: nat, d: nat)
+    requires
+        1 <= n,
+        divides(n, d),
+        no_smaller_divisors(n, d),
+    ensures
+        no_smaller_divisors(n / d, d),
+{
+    let q = n / d;
+    lemma_fundamental_div_mod(n as int, d as int);
+    lemma_mod_multiples_basic(d as int, q as int);
+    assert forall|k: nat| 1 < k < d implies !divides(q, k) by {
+        if divides(q, k) {
+            lemma_divides_is_transitive(n, q, k);
+        }
+    }
+}
+
 pub proof fn lemma_divide_step(s: Seq<u32>, n: nat, d: u32, orig_n: nat)
     requires
         1 <= n,
         2 <= d,
         divides(n, d as nat),
-        no_smaller_divisors(n, d as nat),
         product_u32(s) * n == orig_n,
     ensures
-        no_smaller_divisors(n / d as nat, d as nat),
         product_u32(s.push(d)) * (n / d as nat) == orig_n,
 {
     let q = n / d as nat;
@@ -231,14 +248,6 @@ pub proof fn lemma_divide_step(s: Seq<u32>, n: nat, d: u32, orig_n: nat)
             orig_n == p * n,
             n == d * q,
     ;
-
-    // no_smaller_divisors(n / d, d)
-    lemma_mod_multiples_basic(d as int, q as int);
-    assert forall|k: nat| 1 < k < d as nat implies !divides(q, k) by {
-        if divides(q, k) {
-            lemma_divides_is_transitive(n, q, k);
-        }
-    }
 }
 
 pub proof fn lemma_sieve_remainder_is_prime(n: nat, d: nat)
