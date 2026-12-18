@@ -17,7 +17,8 @@ verus! {
 impl SmoothDecomposition {
     #[verifier::type_invariant]
     closed spec fn invariant(&self) -> bool {
-        all_prime_u16(self.primes@) && is_sorted_u16(self.primes@)
+        all_prime_u16(self.primes@) && is_sorted_u16(self.primes@) && (self.remainder == 1
+            || self.remainder > u16::MAX)
     }
 
     pub closed spec fn spec_view(&self) -> nat {
@@ -61,6 +62,8 @@ fn decompose_sieve_u32(mut n: u32) -> SmoothDecomposition {
             all_prime_u16(factors@),
             is_sorted_u16(factors@),
             last_is_smaller_u16(factors@, d),
+        ensures
+            n < d * d || n > u16::MAX
         decreases u16::MAX - d,
     ))]
     loop {
@@ -83,6 +86,8 @@ fn decompose_sieve_u32(mut n: u32) -> SmoothDecomposition {
                 all_prime_u16(factors@),
                 is_sorted_u16(factors@),
                 last_is_smaller_u16(factors@, d),
+            ensures
+                !divides(n as nat, d as nat),
             decreases n,
         ))]
         while n % d as u32 == 0 {
@@ -99,9 +104,33 @@ fn decompose_sieve_u32(mut n: u32) -> SmoothDecomposition {
             n /= d as u32;
         }
         if d == u16::MAX {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                if n == 1 {
+                    assert(n < d * d) by (nonlinear_arith)
+                        requires
+                            n == 1,
+                            2 <= d,
+                    ;
+                } else {
+                    lemma_no_smaller_divisors_is_larger(n as nat, d as nat);
+                    assert(n > u16::MAX);
+                }
+            }
             break;
         }
         d += 1;
+    }
+    if n != 1 && n <= u16::MAX as u32 {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            lemma_product_u16_push(factors@, n as u16);
+            lemma_sieve_remainder_is_prime(n as nat, d as nat);
+            lemma_sieve_remainder_is_larger(n as nat, d as nat);
+            lemma_is_sorted_u16_push(factors@, n as u16);
+        }
+        factors.push(n as u16);
+        n = 1;
     }
     SmoothDecomposition {
         primes: factors,
@@ -225,6 +254,18 @@ pub proof fn lemma_quotient_has_no_smaller_divisors(n: nat, d: nat)
     }
 }
 
+pub proof fn lemma_no_smaller_divisors_is_larger(n: nat, d: nat)
+    requires
+        1 < n,
+        no_smaller_divisors(n, d),
+    ensures
+        d <= n,
+{
+    if n < d {
+        assert(divides(n, n));
+    }
+}
+
 pub proof fn lemma_product_u16_push_divisor(s: Seq<u16>, n: nat, d: u16, orig_n: nat)
     requires
         1 <= n,
@@ -244,6 +285,43 @@ pub proof fn lemma_product_u16_push_divisor(s: Seq<u16>, n: nat, d: u16, orig_n:
             orig_n == p * n,
             n == d * q,
     ;
+}
+
+pub proof fn lemma_sieve_remainder_is_prime(n: nat, d: nat)
+    requires
+        1 < n,
+        n < d * d,
+        no_smaller_divisors(n, d),
+    ensures
+        is_prime(n),
+{
+    assert forall|k: nat| 1 < k < n implies !divides(n, k) by {
+        if divides(n, k) && k >= d {
+            // q is another divisor of n but is smaller than d.
+            let q = n / k;
+            lemma_fundamental_div_mod(n as int, k as int);
+            assert(1 < q < d) by (nonlinear_arith)
+                requires
+                    1 < k < n,
+                    n < d * d,
+                    d <= k,
+                    n == k * q,
+            ;
+
+            lemma_mod_multiples_basic(k as int, q as int);
+            assert(divides(n, q));
+        }
+    }
+}
+
+pub proof fn lemma_sieve_remainder_is_larger(n: nat, d: nat)
+    requires
+        1 < n,
+        no_smaller_divisors(n, d),
+    ensures
+        d <= n,
+{
+    assert(divides(n, n));
 }
 
 } // verus!
