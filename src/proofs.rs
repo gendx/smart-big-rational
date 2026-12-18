@@ -4,23 +4,28 @@ use vstd::arithmetic::div_mod::{
 };
 use vstd::prelude::*;
 
+/// Smooth decomposition into a product of small prime factors times a
+/// remainder.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-pub struct PrimeDecompositionU32(Vec<u32>);
+pub struct SmoothDecomposition {
+    primes: Vec<u16>,
+    remainder: u32,
+}
 
 verus! {
 
-impl PrimeDecompositionU32 {
+impl SmoothDecomposition {
     #[verifier::type_invariant]
     closed spec fn invariant(&self) -> bool {
-        all_prime_u32(self.0@) && is_sorted_u32(self.0@)
+        all_prime_u16(self.primes@) && is_sorted_u16(self.primes@)
     }
 
     pub closed spec fn spec_view(&self) -> nat {
-        product_u32(self.0@)
+        product_u16(self.primes@) * self.remainder as nat
     }
 }
 
-impl View for PrimeDecompositionU32 {
+impl View for SmoothDecomposition {
     type V = nat;
 
     open spec fn view(&self) -> nat {
@@ -36,41 +41,37 @@ impl View for PrimeDecompositionU32 {
     ensures
         ret@ == n as nat,
 ))]
-fn decompose_sieve_u32(mut n: u32) -> PrimeDecompositionU32 {
+fn decompose_sieve_u32(mut n: u32) -> SmoothDecomposition {
     #[cfg(verus_keep_ghost)]
     proof_decl! {
         let ghost orig_n = n as nat;
     }
     let mut factors = Vec::new();
-    let mut d: u32 = 2;
+    let mut d: u16 = 2;
     #[cfg(verus_keep_ghost)]
     proof! {
-        assert(product_u32(factors@) == 1);
+        assert(product_u16(factors@) == 1);
     }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             1 <= n,
-            2 <= d <= u16::MAX + 1,
+            2 <= d <= u16::MAX,
             no_smaller_divisors(n as nat, d as nat),
-            product_u32(factors@) * n as nat == orig_n,
-            all_prime_u32(factors@),
-            is_sorted_u32(factors@),
-            last_is_smaller_u32(factors@, d),
-        ensures
-            n < d * d,
-        decreases u32::MAX - d,
+            product_u16(factors@) * n as nat == orig_n,
+            all_prime_u16(factors@),
+            is_sorted_u16(factors@),
+            last_is_smaller_u16(factors@, d),
+        decreases u16::MAX - d,
     ))]
     loop {
-        let Some(dd) = d.checked_mul(d) else {
-            break;
-        };
+        let d32 = d as u32;
         #[cfg(verus_keep_ghost)]
         proof! {
-            assert(d <= u16::MAX) by (nonlinear_arith)
+            assert(d32 * d32 <= u32::MAX) by (nonlinear_arith)
                 requires
-                    d * d <= u32::MAX;
+                    d32 <= u16::MAX;
         }
-        if dd > n {
+        if n < d32 * d32 {
             break;
         }
         #[cfg_attr(verus_keep_ghost, verus_spec(
@@ -78,38 +79,34 @@ fn decompose_sieve_u32(mut n: u32) -> PrimeDecompositionU32 {
                 1 <= n,
                 2 <= d,
                 no_smaller_divisors(n as nat, d as nat),
-                product_u32(factors@) * n as nat == orig_n,
-                all_prime_u32(factors@),
-                is_sorted_u32(factors@),
-                last_is_smaller_u32(factors@, d),
+                product_u16(factors@) * n as nat == orig_n,
+                all_prime_u16(factors@),
+                is_sorted_u16(factors@),
+                last_is_smaller_u16(factors@, d),
             decreases n,
         ))]
-        while n % d == 0 {
+        while n % d as u32 == 0 {
             #[cfg(verus_keep_ghost)]
             proof! {
                 lemma_div_decreases(n as int, d as int);
                 lemma_div_positive(n as nat, d as nat);
                 lemma_quotient_has_no_smaller_divisors(n as nat, d as nat);
-                lemma_product_u32_push_divisor(factors@, n as nat, d, orig_n);
+                lemma_product_u16_push_divisor(factors@, n as nat, d, orig_n);
                 lemma_divides_without_smaller_divisors_is_prime(n as nat, d as nat);
-                lemma_is_sorted_u32_push(factors@, d);
+                lemma_is_sorted_u16_push(factors@, d);
             }
             factors.push(d);
-            n /= d;
+            n /= d as u32;
+        }
+        if d == u16::MAX {
+            break;
         }
         d += 1;
     }
-    if n != 1 {
-        #[cfg(verus_keep_ghost)]
-        proof! {
-            lemma_product_u32_push(factors@, n);
-            lemma_sieve_remainder_is_prime(n as nat, d as nat);
-            lemma_sieve_remainder_is_larger(n as nat, d as nat);
-            lemma_is_sorted_u32_push(factors@, n);
-        }
-        factors.push(n);
+    SmoothDecomposition {
+        primes: factors,
+        remainder: n,
     }
-    PrimeDecompositionU32(factors)
 }
 
 verus! {
@@ -122,40 +119,40 @@ pub open spec fn is_prime(n: nat) -> bool {
     1 < n && forall|k: nat| 1 < k < n ==> !divides(n, k)
 }
 
-pub open spec fn all_prime_u32(s: Seq<u32>) -> bool {
-    s.all(|d: u32| is_prime(d as nat))
+pub open spec fn all_prime_u16(s: Seq<u16>) -> bool {
+    s.all(|d: u16| is_prime(d as nat))
 }
 
 pub open spec fn no_smaller_divisors(n: nat, d: nat) -> bool {
     forall|k: nat| 1 < k < d ==> !divides(n, k)
 }
 
-pub open spec fn product_u32(s: Seq<u32>) -> nat {
-    s.fold_left(1nat, |acc: nat, d: u32| acc * d as nat)
+pub open spec fn product_u16(s: Seq<u16>) -> nat {
+    s.fold_left(1nat, |acc: nat, d: u16| acc * d as nat)
 }
 
-pub open spec fn is_sorted_u32(s: Seq<u32>) -> bool {
+pub open spec fn is_sorted_u16(s: Seq<u16>) -> bool {
     forall|i: int, j: int| 0 <= i < j < s.len() ==> s[i] <= s[j]
 }
 
-pub open spec fn last_is_smaller_u32(s: Seq<u32>, x: u32) -> bool {
+pub open spec fn last_is_smaller_u16(s: Seq<u16>, x: u16) -> bool {
     0 < s.len() ==> s.last() <= x
 }
 
-pub proof fn lemma_product_u32_push(s: Seq<u32>, x: u32)
+pub proof fn lemma_product_u16_push(s: Seq<u16>, x: u16)
     ensures
-        product_u32(s.push(x)) == product_u32(s) * x as nat,
+        product_u16(s.push(x)) == product_u16(s) * x as nat,
 {
     assert(s.push(x).drop_last() =~= s);
 }
 
-pub proof fn lemma_is_sorted_u32_push(s: Seq<u32>, x: u32)
+pub proof fn lemma_is_sorted_u16_push(s: Seq<u16>, x: u16)
     requires
-        is_sorted_u32(s),
-        last_is_smaller_u32(s, x),
+        is_sorted_u16(s),
+        last_is_smaller_u16(s, x),
     ensures
-        is_sorted_u32(s.push(x)),
-        last_is_smaller_u32(s.push(x), x),
+        is_sorted_u16(s.push(x)),
+        last_is_smaller_u16(s.push(x), x),
 {
     assert(s.push(x).drop_last() =~= s);
 }
@@ -228,62 +225,25 @@ pub proof fn lemma_quotient_has_no_smaller_divisors(n: nat, d: nat)
     }
 }
 
-pub proof fn lemma_product_u32_push_divisor(s: Seq<u32>, n: nat, d: u32, orig_n: nat)
+pub proof fn lemma_product_u16_push_divisor(s: Seq<u16>, n: nat, d: u16, orig_n: nat)
     requires
         1 <= n,
         divides(n, d as nat),
-        product_u32(s) * n == orig_n,
+        product_u16(s) * n == orig_n,
     ensures
-        product_u32(s.push(d)) * (n / d as nat) == orig_n,
+        product_u16(s.push(d)) * (n / d as nat) == orig_n,
 {
     let q = n / d as nat;
     lemma_fundamental_div_mod(n as int, d as int);
 
-    let p = product_u32(s);
-    lemma_product_u32_push(s, d);
+    let p = product_u16(s);
+    lemma_product_u16_push(s, d);
 
     assert(p * d * q == orig_n) by (nonlinear_arith)
         requires
             orig_n == p * n,
             n == d * q,
     ;
-}
-
-pub proof fn lemma_sieve_remainder_is_prime(n: nat, d: nat)
-    requires
-        1 < n,
-        n < d * d,
-        no_smaller_divisors(n, d),
-    ensures
-        is_prime(n),
-{
-    assert forall|k: nat| 1 < k < n implies !divides(n, k) by {
-        if divides(n, k) && k >= d {
-            // q is another divisor of n but is smaller than d.
-            let q = n / k;
-            lemma_fundamental_div_mod(n as int, k as int);
-            assert(1 < q < d) by (nonlinear_arith)
-                requires
-                    1 < k < n,
-                    n < d * d,
-                    d <= k,
-                    n == k * q,
-            ;
-
-            lemma_mod_multiples_basic(k as int, q as int);
-            assert(divides(n, q));
-        }
-    }
-}
-
-pub proof fn lemma_sieve_remainder_is_larger(n: nat, d: nat)
-    requires
-        1 < n,
-        no_smaller_divisors(n, d),
-    ensures
-        d <= n,
-{
-    assert(divides(n, n));
 }
 
 } // verus!
